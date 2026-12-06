@@ -1,0 +1,111 @@
+import streamlit as st
+import pandas as pd
+import joblib
+
+# Load saved model
+import os
+
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+model = joblib.load(os.path.join(BASE_DIR, "models", "rf_model.pkl"))
+scaler = joblib.load(os.path.join(BASE_DIR, "models", "scaler.pkl"))
+features = joblib.load(os.path.join(BASE_DIR, "models", "features.pkl"))
+
+st.set_page_config(page_title="SNAD Dashboard")
+
+st.title("Suspicious Network Activity Detection")
+st.write("Upload network traffic data to detect suspicious activity.")
+
+st.divider()
+mode = st.radio(
+    "Select Detection Mode",
+    ["CSV Upload", "Manual Detection"],
+    horizontal=True
+)
+if mode == "CSV Upload":
+    # CSV upload and detection code
+
+    uploaded_file = st.file_uploader("Upload CSV File", type=["csv"])
+
+    if uploaded_file is not None:
+
+        df = pd.read_csv(uploaded_file)
+
+        st.subheader("Uploaded Dataset")
+        st.dataframe(df.head())
+
+        if st.button("Detect Activity"):
+
+            X_new = df.reindex(columns=features, fill_value=0)
+
+            X_scaled = scaler.transform(X_new)
+
+            predictions = model.predict(X_scaled)
+
+            df["Prediction"] = predictions
+            df["Status"] = df["Prediction"].map({
+                0: "Normal",
+                1: "Suspicious"
+            })
+
+            st.subheader("Detection Results")
+
+            st.dataframe(df)
+
+            normal = (predictions == 0).sum()
+            suspicious = (predictions == 1).sum()
+
+            col1, col2 = st.columns(2)
+
+            col1.metric("Normal Traffic", int(normal))
+            col2.metric("Suspicious Traffic", int(suspicious))
+
+            st.subheader("Traffic Analysis")
+            st.bar_chart(df["Status"].value_counts())
+
+            st.download_button(
+                "Download Results",
+                df.to_csv(index=False),
+                file_name="SNAD_Results.csv"
+            )
+            
+# ---------------- MANUAL DETECTION ----------------
+
+elif mode == "Manual Detection":
+    # Manual input and prediction code
+    st.header("Manual Traffic Detection")
+
+    st.write("Enter network traffic details manually.")
+
+    protocol_features = [f for f in features if f.startswith("protocol_")]
+
+    protocol = st.selectbox(
+        "Protocol",
+        [f.replace("protocol_", "") for f in protocol_features]
+    ) if protocol_features else None
+
+    input_data = {}
+
+    for feature in features:
+
+        if feature.startswith("protocol_"):
+            input_data[feature] = int(feature == f"protocol_{protocol}")
+
+        else:
+            input_data[feature] = st.number_input(
+                feature.replace("_", " ").title(),
+                value=0.0
+            )
+
+    if st.button("Check Traffic"):
+
+        input_df = pd.DataFrame([input_data])
+
+        scaled_input = scaler.transform(input_df)
+
+        prediction = model.predict(scaled_input)[0]
+
+        if prediction == 1:
+            st.error(" Suspicious Traffic Detected!")
+        else:
+            st.success(" Normal Traffic Detected!")
